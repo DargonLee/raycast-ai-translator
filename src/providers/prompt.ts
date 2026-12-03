@@ -34,6 +34,10 @@ const isAWord = (lang: string, text: string) => {
   return iterator.next().value.segment === text;
 };
 
+export function isWordQuery(sourceLangCode: string, targetLangCode: string, text: string): boolean {
+  return lang.isChineseLangCode(targetLangCode) && isAWord(sourceLangCode, text.trim());
+}
+
 export class QuoteProcessor {
   private quote: string;
   public quoteStart: string;
@@ -168,7 +172,7 @@ export function generatMetadata(query: TranslateQuery): PromptMetadata {
   console.debug("sourceLang", sourceLang);
   console.debug("targetLang", targetLang);
   const toChinese = lang.isChineseLangCode(targetLangCode);
-  const isWordMode = toChinese && isAWord(sourceLangCode, query.text.trim());
+  const isWordMode = isWordQuery(sourceLangCode, targetLangCode, query.text);
 
   return {
     content: query.text,

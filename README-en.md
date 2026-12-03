@@ -1,6 +1,8 @@
-# OpenAI Translator
+# AI Translator
 
 [Raycast](https://www.raycast.com/) extension for translation based on ChatGPT API.
+
+> Forked from [douo/raycast-openai-translator](https://github.com/douo/raycast-openai-translator) (MIT) as a personal customization baseline.
 
 Quick Tips and Tricks:
 [![Quick Tips and Tricks for Raycast OpenAI Translator](https://img.youtube.com/vi/2tW9iKz2nT0/maxresdefault.jpg)](https://www.youtube.com/watch?v=2tW9iKz2nT0)

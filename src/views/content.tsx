@@ -5,6 +5,7 @@ import {
   getPreferenceValues,
   Icon,
   List,
+  showHUD,
   showToast,
   Toast,
   Clipboard,
@@ -18,6 +19,8 @@ import { HistoryHook, Record } from "../hooks/useHistory";
 import { useProxy } from "../hooks/useProxy";
 import { QueryHook } from "../hooks/useQuery";
 import { detectLang } from "../providers/lang";
+import { isWordQuery } from "../providers/prompt";
+import { saveWord } from "../vocabulary";
 import { TranslateMode, TranslateQuery } from "../providers/types";
 import { DetailView } from "./detail";
 import { EmptyView } from "./empty";
@@ -153,6 +156,11 @@ export const ContentView = (props: ContentViewProps) => {
       provider: activeProvider.name,
     };
     history.add(record);
+    if (mode === "translate" && newText.length > 0 && isWordQuery(detectFrom, detectTo, text)) {
+      saveWord({ text, raw: newText, from: detectFrom, to: detectTo, provider: activeProvider.name })
+        .then(() => showHUD("已加入生词本"))
+        .catch((error) => console.error("failed to save vocabulary entry", error));
+    }
     setFinishReason(null);
     query.updateQuerying(false);
   }

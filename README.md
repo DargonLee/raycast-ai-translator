@@ -1,6 +1,8 @@
-# OpenAI Translator
+# AI Translator
 
 基于 ChatGPT API 的 [Raycast](https://www.raycast.com/) 翻译扩展。
+
+> 本项目 fork 自 [douo/raycast-openai-translator](https://github.com/douo/raycast-openai-translator)（MIT），作为个人定制版本的基线。
 
 https://user-images.githubusercontent.com/743074/226975894-de840861-d1c9-4c9e-8fe1-636f568570fe.mov
 
@@ -20,8 +22,7 @@ https://user-images.githubusercontent.com/743074/226975894-de840861-d1c9-4c9e-8f
 ## 手动
 
 ``` shell
-git clone https://github.com/douo/raycast-openai-translator.git
-cd raycast-openai-translator
+cd ~/Desktop/Github/raycast-ai-translator
 npm install && npm run dev
 ```
 
@@ -45,6 +46,15 @@ npm install && npm run dev
 ![openai-translator-10](https://user-images.githubusercontent.com/743074/226171648-d138308b-837e-4b79-a84e-3f2173958066.png)
 
 ![Actions](doc/actions.png)
+
+## 生词本
+
+查过的单词会被自动收录，第二天（和以后）再复习。
+
+- 用 `Translate` 查一个单词（目标语言为中文、输入是单个词）时，结果自动写入生词本；长句、润色、总结不会进。
+- `Vocabulary` 命令：`Today` 区只放今天到期的词，`All Words` 全量可搜。
+- 选中词后释义默认遮住，`⌘⏎` 揭晓；`⌘1` 不认识、`⌘2` 模糊、`⌘3` 认识 —— 评分决定下次到期：认识按 1/2/4/7/15/30/60 天逐级拉长，模糊明天再见，不认识回到第 1 天。
+- 词库文件在 Raycast 扩展数据目录的 `vocabulary.json`，`⇧⌘O` 可在 Finder 里打开；同一个词重复查询会合并为一条并保留复习进度。
 
 ## 翻译模式
 
