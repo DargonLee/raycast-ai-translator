@@ -159,7 +159,13 @@ export const ContentView = (props: ContentViewProps) => {
     if (mode === "translate" && newText.length > 0 && isWordQuery(detectFrom, detectTo, text)) {
       saveWord({ text, raw: newText, from: detectFrom, to: detectTo, provider: activeProvider.name })
         .then(() => showHUD("已加入生词本"))
-        .catch((error) => console.error("failed to save vocabulary entry", error));
+        .catch(async (error) => {
+          await showToast({
+            title: "生词本写入失败",
+            message: getErrorText(error),
+            style: Toast.Style.Failure,
+          });
+        });
     }
     setFinishReason(null);
     query.updateQuerying(false);

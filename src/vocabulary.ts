@@ -181,6 +181,12 @@ export function describeDue(dueAt: string, now: Date = new Date()): string {
   return `${days} 天后`;
 }
 
+function nextLocalMidnight(now: Date): Date {
+  const next = new Date(now);
+  next.setHours(24, 0, 0, 0);
+  return next;
+}
+
 function newEntry(input: WordInput, parsed: ParsedEntry, now: Date): VocabEntry {
   const id = normalizeWord(parsed.lemma || parsed.word) || normalizeWord(input.text);
   return {
@@ -197,19 +203,24 @@ function newEntry(input: WordInput, parsed: ParsedEntry, now: Date): VocabEntry 
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
     lookups: 1,
-    review: { level: 0, dueAt: now.toISOString(), reviews: 0 },
+    review: { level: 0, dueAt: nextLocalMidnight(now).toISOString(), reviews: 0 },
   };
 }
 
+function senseCount(parts: VocabPart[]): number {
+  return parts.filter((part) => part.pos).length;
+}
+
 function mergeEntry(existing: VocabEntry, input: WordInput, parsed: ParsedEntry, now: Date): VocabEntry {
+  const richer = senseCount(parsed.parts) >= senseCount(existing.parts);
   return {
     ...existing,
     word: parsed.lemma || existing.word,
     queried: input.text,
-    ipa: parsed.ipa ?? existing.ipa,
-    parts: parsed.parts.length > 0 ? parsed.parts : existing.parts,
-    meanings: parsed.meanings.length > 0 ? parsed.meanings : existing.meanings,
-    raw: input.raw,
+    ipa: richer ? parsed.ipa ?? existing.ipa : existing.ipa,
+    parts: richer && parsed.parts.length > 0 ? parsed.parts : existing.parts,
+    meanings: richer && parsed.meanings.length > 0 ? parsed.meanings : existing.meanings,
+    raw: richer ? input.raw : existing.raw,
     from: input.from,
     to: input.to,
     provider: input.provider ?? existing.provider,
@@ -239,6 +250,36 @@ interface ReadResult {
   degraded: boolean;
 }
 
+async function readIndexEntries(): Promise<VocabEntry[]> {
+  const cached = await LocalStorage.getItem<string>(INDEX_KEY);
+  if (!cached) return [];
+  try {
+    const index = JSON.parse(cached) as {
+      id: string;
+      word: string;
+      meaning?: string;
+      dueAt: string;
+      level: number;
+    }[];
+    return index.map((item) => ({
+      id: item.id,
+      word: item.word,
+      queried: item.word,
+      parts: [],
+      meanings: item.meaning ? [item.meaning] : [],
+      raw: "",
+      from: "",
+      to: "",
+      createdAt: item.dueAt,
+      updatedAt: item.dueAt,
+      lookups: 0,
+      review: { level: item.level, dueAt: item.dueAt, reviews: 0 },
+    }));
+  } catch {
+    return [];
+  }
+}
+
 async function readFile(): Promise<ReadResult> {
   const file = vocabularyPath();
   try {
@@ -246,44 +287,22 @@ async function readFile(): Promise<ReadResult> {
     const parsed = JSON.parse(content) as { entries?: VocabEntry[] };
     return { entries: Array.isArray(parsed.entries) ? parsed.entries : [], degraded: false };
   } catch (error) {
-    const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-    if (!missing) {
-      try {
-        await fs.rename(file, `${file}.corrupt-${Date.now()}`);
-      } catch {
-        void 0;
-      }
-    }
-    const cached = await LocalStorage.getItem<string>(INDEX_KEY);
-    if (!cached) return { entries: [], degraded: false };
-    try {
-      const index = JSON.parse(cached) as {
-        id: string;
-        word: string;
-        meaning?: string;
-        dueAt: string;
-        level: number;
-      }[];
-      return {
-        degraded: true,
-        entries: index.map((item) => ({
-          id: item.id,
-          word: item.word,
-          queried: item.word,
-          parts: [],
-          meanings: item.meaning ? [item.meaning] : [],
-          raw: "",
-          from: "",
-          to: "",
-          createdAt: item.dueAt,
-          updatedAt: item.dueAt,
-          lookups: 0,
-          review: { level: item.level, dueAt: item.dueAt, reviews: 0 },
-        })),
-      };
-    } catch {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return { entries: [], degraded: false };
     }
+    const backup = `${file}.corrupt-${Date.now()}`;
+    try {
+      await fs.rename(file, backup);
+    } catch {
+      void 0;
+    }
+    const recovered = await readIndexEntries();
+    try {
+      await writeFile(recovered);
+    } catch {
+      void 0;
+    }
+    return { entries: recovered, degraded: true };
   }
 }
 
@@ -307,6 +326,77 @@ async function writeFile(entries: VocabEntry[]) {
   await writeIndex(entries);
 }
 
+const LOCK_ATTEMPTS = 10;
+const LOCK_RETRY_MS = 50;
+const LOCK_STALE_MS = 10_000;
+
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function takeOverStaleLock(lockFile: string): Promise<boolean> {
+  let stats;
+  try {
+    stats = await fs.stat(lockFile);
+  } catch {
+    return true;
+  }
+  if (Date.now() - stats.mtimeMs <= LOCK_STALE_MS) return false;
+  const observed = await fs.readFile(lockFile, "utf-8").catch(() => null);
+  const quarantine = `${lockFile}.stale-${process.pid}-${Date.now()}`;
+  try {
+    await fs.rename(lockFile, quarantine);
+  } catch {
+    return false;
+  }
+  const moved = await fs.readFile(quarantine, "utf-8").catch(() => null);
+  if (observed !== null && moved !== observed) {
+    try {
+      await fs.rename(quarantine, lockFile);
+    } catch {
+      void 0;
+    }
+    return false;
+  }
+  await fs.rm(quarantine, { force: true });
+  return true;
+}
+
+async function releaseLock(lockFile: string, token: string) {
+  const current = await fs.readFile(lockFile, "utf-8").catch(() => null);
+  if (current === token) {
+    await fs.rm(lockFile, { force: true });
+  }
+}
+
+async function withFileLock<T>(task: () => Promise<T>): Promise<T> {
+  const file = vocabularyPath();
+  const lockFile = `${file}.lock`;
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  let acquired = false;
+  for (let attempt = 1; attempt <= LOCK_ATTEMPTS && !acquired; attempt++) {
+    try {
+      await fs.writeFile(lockFile, token, { flag: "wx" });
+      acquired = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (await takeOverStaleLock(lockFile)) continue;
+      if (attempt === LOCK_ATTEMPTS) throw new Error("生词本正被占用");
+      await delay(LOCK_RETRY_MS);
+    }
+  }
+  if (!acquired) throw new Error("生词本正被占用");
+  const heartbeat = setInterval(() => {
+    void fs.utimes(lockFile, new Date(), new Date()).catch(() => undefined);
+  }, 1000);
+  heartbeat.unref?.();
+  try {
+    return await task();
+  } finally {
+    clearInterval(heartbeat);
+    await releaseLock(lockFile, token);
+  }
+}
+
 let queue: Promise<unknown> = Promise.resolve();
 
 function locked<T>(task: () => Promise<T>): Promise<T> {
@@ -326,32 +416,38 @@ export async function readVocabulary(): Promise<VocabularySnapshot> {
 }
 
 export async function saveWord(input: WordInput): Promise<VocabEntry> {
-  return locked(async () => {
-    const { entries } = await readFile();
-    const { entries: next, entry } = upsert(entries, input, new Date());
-    await writeFile(next);
-    return entry;
-  });
+  return locked(() =>
+    withFileLock(async () => {
+      const { entries } = await readFile();
+      const { entries: next, entry } = upsert(entries, input, new Date());
+      await writeFile(next);
+      return entry;
+    }),
+  );
 }
 
 export async function gradeWord(id: string, grade: Grade): Promise<VocabEntry | undefined> {
-  return locked(async () => {
-    const { entries } = await readFile();
-    const index = entries.findIndex((entry) => entry.id === id);
-    if (index < 0) return undefined;
-    const updated = { ...entries[index], review: schedule(entries[index].review, grade) };
-    const next = [...entries];
-    next[index] = updated;
-    await writeFile(next);
-    return updated;
-  });
+  return locked(() =>
+    withFileLock(async () => {
+      const { entries } = await readFile();
+      const index = entries.findIndex((entry) => entry.id === id);
+      if (index < 0) return undefined;
+      const updated = { ...entries[index], review: schedule(entries[index].review, grade) };
+      const next = [...entries];
+      next[index] = updated;
+      await writeFile(next);
+      return updated;
+    }),
+  );
 }
 
 export async function deleteWord(id: string): Promise<void> {
-  return locked(async () => {
-    const { entries } = await readFile();
-    const next = entries.filter((entry) => entry.id !== id);
-    if (next.length === entries.length) return;
-    await writeFile(next);
-  });
+  return locked(() =>
+    withFileLock(async () => {
+      const { entries } = await readFile();
+      const next = entries.filter((entry) => entry.id !== id);
+      if (next.length === entries.length) return;
+      await writeFile(next);
+    }),
+  );
 }

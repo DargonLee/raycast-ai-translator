@@ -12,6 +12,7 @@ import {
   Toast,
 } from "@raycast/api";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { getErrorText } from "./providers/utils";
 import {
   deleteWord,
   describeDue,
@@ -51,13 +52,18 @@ function accessories(entry: VocabEntry) {
 
 export default function Command() {
   const [entries, setEntries] = useState<VocabEntry[]>();
-  const [degraded, setDegraded] = useState(false);
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     const snapshot = await readVocabulary();
     setEntries(snapshot.entries);
-    setDegraded(snapshot.degraded);
+    if (snapshot.degraded) {
+      await showToast({
+        title: "生词本已从缓存恢复",
+        message: "原文件损坏，已备份为 .corrupt 文件",
+        style: Toast.Style.Failure,
+      });
+    }
   }, []);
 
   useEffect(() => {
@@ -67,21 +73,29 @@ export default function Command() {
   const due = useMemo(() => entries?.filter((entry) => isDue(entry)) ?? [], [entries]);
 
   const grade = useCallback(async (entry: VocabEntry, value: Grade) => {
-    const updated = await gradeWord(entry.id, value);
-    if (!updated) return;
-    setEntries((prev) => prev?.map((item) => (item.id === entry.id ? updated : item)));
-    setRevealed((prev) => ({ ...prev, [entry.id]: false }));
-    await showToast({
-      title: `${entry.word} 已评分`,
-      message: `下次复习：${describeDue(updated.review.dueAt)}`,
-      style: Toast.Style.Success,
-    });
+    try {
+      const updated = await gradeWord(entry.id, value);
+      if (!updated) return;
+      setEntries((prev) => prev?.map((item) => (item.id === entry.id ? updated : item)));
+      setRevealed((prev) => ({ ...prev, [entry.id]: false }));
+      await showToast({
+        title: `${entry.word} 已评分`,
+        message: `下次复习：${describeDue(updated.review.dueAt)}`,
+        style: Toast.Style.Success,
+      });
+    } catch (error) {
+      await showToast({ title: "复习进度没写进去", message: getErrorText(error), style: Toast.Style.Failure });
+    }
   }, []);
 
   const remove = useCallback(async (entry: VocabEntry) => {
     if (!(await confirmAlert({ title: `从生词本删除 ${entry.word}？` }))) return;
-    await deleteWord(entry.id);
-    setEntries((prev) => prev?.filter((item) => item.id !== entry.id));
+    try {
+      await deleteWord(entry.id);
+      setEntries((prev) => prev?.filter((item) => item.id !== entry.id));
+    } catch (error) {
+      await showToast({ title: "删除失败", message: getErrorText(error), style: Toast.Style.Failure });
+    }
   }, []);
 
   const item = (entry: VocabEntry) => {
@@ -164,13 +178,7 @@ export default function Command() {
       navigationTitle="Vocabulary"
       searchBarPlaceholder="搜索生词或释义"
     >
-      {degraded ? (
-        <List.EmptyView
-          icon={Icon.ExclamationMark}
-          title="词库文件读不出来"
-          description="已回退到缓存索引，请检查 vocabulary.json 后重启命令"
-        />
-      ) : entries != undefined && entries.length === 0 ? (
+      {entries != undefined && entries.length === 0 ? (
         <List.EmptyView
           icon={Icon.Book}
           title="生词本还是空的"
