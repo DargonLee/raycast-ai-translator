@@ -11,7 +11,7 @@ import {
   showToast,
   Toast,
 } from "@raycast/api";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getErrorText } from "./providers/utils";
 import {
   deleteWord,
@@ -24,11 +24,12 @@ import {
   vocabularyPath,
   type Grade,
 } from "./vocabulary";
+import { buildTodayQueue, dropEntry, recordGrade, sessionProgress, type ReviewSession } from "./vocabulary-queue";
 
-const GRADE_ACTIONS: { grade: Grade; title: string; key: "1" | "2" | "3"; icon: Icon; color: Color }[] = [
-  { grade: "again", title: "不认识", key: "1", icon: Icon.ArrowClockwise, color: Color.Red },
-  { grade: "hard", title: "模糊", key: "2", icon: Icon.CircleProgress, color: Color.Yellow },
-  { grade: "good", title: "认识", key: "3", icon: Icon.CheckCircle, color: Color.Green },
+const GRADE_ACTIONS: { grade: Grade; title: string; key: "1" | "2" | "3"; icon: Icon }[] = [
+  { grade: "again", title: "不认识", key: "1", icon: Icon.ArrowClockwise },
+  { grade: "hard", title: "模糊", key: "2", icon: Icon.CircleProgress },
+  { grade: "good", title: "认识", key: "3", icon: Icon.CheckCircle },
 ];
 
 function detailMarkdown(entry: VocabEntry, revealed: boolean) {
@@ -40,7 +41,14 @@ function detailMarkdown(entry: VocabEntry, revealed: boolean) {
   return `${head}${body}`;
 }
 
-function accessories(entry: VocabEntry) {
+function dueAccessories(entry: VocabEntry, isGraded: boolean) {
+  if (isGraded) {
+    return [{ tag: { value: "已判定", color: Color.Green } }];
+  }
+  return [{ tag: { value: "待复习", color: Color.Red } }, { text: describeDue(entry.review.dueAt) }];
+}
+
+function libraryAccessories(entry: VocabEntry) {
   const due = isDue(entry);
   return [
     due
@@ -52,11 +60,21 @@ function accessories(entry: VocabEntry) {
 
 export default function Command() {
   const [entries, setEntries] = useState<VocabEntry[]>();
+  const [session, setSession] = useState<ReviewSession>({ queue: [], graded: [] });
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const grading = useRef(new Set<string>());
+  const sessionRef = useRef<ReviewSession>(session);
+
+  const updateSession = useCallback((next: ReviewSession) => {
+    sessionRef.current = next;
+    setSession(next);
+  }, []);
 
   const load = useCallback(async () => {
     const snapshot = await readVocabulary();
+    const today = buildTodayQueue(snapshot.entries);
     setEntries(snapshot.entries);
+    updateSession({ queue: today, graded: [], selectedId: today[0] });
     if (snapshot.degraded) {
       await showToast({
         title: "生词本已从缓存恢复",
@@ -64,51 +82,84 @@ export default function Command() {
         style: Toast.Style.Failure,
       });
     }
-  }, []);
+  }, [updateSession]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const due = useMemo(() => entries?.filter((entry) => isDue(entry)) ?? [], [entries]);
+  const byId = useMemo(() => new Map((entries ?? []).map((entry) => [entry.id, entry])), [entries]);
+  const queueEntries = useMemo(
+    () => session.queue.map((id) => byId.get(id)).filter((entry): entry is VocabEntry => entry != undefined),
+    [session.queue, byId],
+  );
+  const progress = sessionProgress(session);
+  const libraryEntries = useMemo(
+    () => [...(entries ?? [])].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [entries],
+  );
 
-  const grade = useCallback(async (entry: VocabEntry, value: Grade) => {
-    try {
-      const updated = await gradeWord(entry.id, value);
-      if (!updated) return;
-      setEntries((prev) => prev?.map((item) => (item.id === entry.id ? updated : item)));
-      setRevealed((prev) => ({ ...prev, [entry.id]: false }));
-      await showToast({
-        title: `${entry.word} 已评分`,
-        message: `下次复习：${describeDue(updated.review.dueAt)}`,
-        style: Toast.Style.Success,
-      });
-    } catch (error) {
-      await showToast({ title: "复习进度没写进去", message: getErrorText(error), style: Toast.Style.Failure });
-    }
-  }, []);
+  const grade = useCallback(
+    async (entry: VocabEntry, value: Grade) => {
+      const before = sessionRef.current;
+      const inQueue = before.queue.includes(entry.id);
+      if (grading.current.has(entry.id) || (inQueue && before.graded.includes(entry.id))) return;
+      grading.current.add(entry.id);
+      try {
+        const updated = await gradeWord(entry.id, value);
+        if (!updated) return;
+        setEntries((prev) => prev?.map((item) => (item.id === entry.id ? updated : item)));
+        setRevealed((prev) => ({ ...prev, [entry.id]: false }));
+        if (!inQueue) {
+          await showToast({
+            title: `${entry.word} 已判定`,
+            message: `下次复习：${describeDue(updated.review.dueAt)}`,
+            style: Toast.Style.Success,
+          });
+          return;
+        }
+        const nextSession = recordGrade(sessionRef.current, entry.id);
+        const nextProgress = sessionProgress(nextSession);
+        updateSession(nextSession);
+        await showToast({
+          title: nextProgress.complete ? "今日已完成" : `${entry.word} 已判定`,
+          message: `下次复习：${describeDue(updated.review.dueAt)} · 本次 ${nextProgress.done}/${nextProgress.total}`,
+          style: Toast.Style.Success,
+        });
+        if (nextProgress.complete) {
+          await load();
+        }
+      } catch (error) {
+        await showToast({ title: "复习进度没写进去", message: getErrorText(error), style: Toast.Style.Failure });
+      } finally {
+        grading.current.delete(entry.id);
+      }
+    },
+    [load, updateSession],
+  );
 
   const remove = useCallback(async (entry: VocabEntry) => {
     if (!(await confirmAlert({ title: `从生词本删除 ${entry.word}？` }))) return;
     try {
       await deleteWord(entry.id);
       setEntries((prev) => prev?.filter((item) => item.id !== entry.id));
+      setSession((prev) => dropEntry(prev, entry.id));
     } catch (error) {
       await showToast({ title: "删除失败", message: getErrorText(error), style: Toast.Style.Failure });
     }
   }, []);
 
-  const item = (entry: VocabEntry) => {
+  const item = (entry: VocabEntry, accessories: ReturnType<typeof dueAccessories>, idPrefix = "") => {
     const revealedNow = revealed[entry.id] ?? false;
     return (
       <List.Item
-        key={entry.id}
-        id={entry.id}
+        key={`${idPrefix}${entry.id}`}
+        id={`${idPrefix}${entry.id}`}
         icon={entry.ipa ? Icon.Book : Icon.Text}
         title={entry.word}
         subtitle={entry.meanings[0]}
         keywords={entry.meanings}
-        accessories={accessories(entry)}
+        accessories={accessories}
         detail={<List.Item.Detail markdown={detailMarkdown(entry, revealedNow)} />}
         actions={
           <ActionPanel>
@@ -171,10 +222,16 @@ export default function Command() {
     );
   };
 
+  const todaySubtitle = progress.total > 0 ? `本次 ${progress.done}/${progress.total}` : "没有到期的词";
+
   return (
     <List
       isLoading={entries == undefined}
       isShowingDetail
+      selectedItemId={session.selectedId}
+      onSelectionChange={(id) =>
+        setSession((prev) => (prev.selectedId === id ? prev : { ...prev, selectedId: id ?? undefined }))
+      }
       navigationTitle="Vocabulary"
       searchBarPlaceholder="搜索生词或释义"
     >
@@ -186,9 +243,9 @@ export default function Command() {
         />
       ) : (
         <>
-          <List.Section title="Today" subtitle={due.length > 0 ? `${due.length} 个待复习` : "没有到期的词"}>
-            {due.length > 0 ? (
-              due.map(item)
+          <List.Section title="Today" subtitle={todaySubtitle}>
+            {queueEntries.length > 0 ? (
+              queueEntries.map((entry) => item(entry, dueAccessories(entry, session.graded.includes(entry.id))))
             ) : (
               <List.Item
                 icon={Icon.CheckCircle}
@@ -208,7 +265,7 @@ export default function Command() {
             )}
           </List.Section>
           <List.Section title="All Words" subtitle={`${entries?.length ?? 0}`}>
-            {(entries ?? []).map(item)}
+            {libraryEntries.map((entry) => item(entry, libraryAccessories(entry), "all:"))}
           </List.Section>
         </>
       )}
