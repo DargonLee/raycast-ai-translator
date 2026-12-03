@@ -229,7 +229,11 @@ function mergeEntry(existing: VocabEntry, input: WordInput, parsed: ParsedEntry,
   };
 }
 
-function upsert(entries: VocabEntry[], input: WordInput, now: Date): { entries: VocabEntry[]; entry: VocabEntry } {
+function upsert(
+  entries: VocabEntry[],
+  input: WordInput,
+  now: Date,
+): { entries: VocabEntry[]; entry: VocabEntry; created: boolean } {
   const parsed = parseEntry(input.raw, input.text);
   const id = normalizeWord(parsed.lemma || parsed.word) || normalizeWord(input.text);
   const index = entries.findIndex(
@@ -237,12 +241,12 @@ function upsert(entries: VocabEntry[], input: WordInput, now: Date): { entries: 
   );
   if (index < 0) {
     const entry = newEntry(input, parsed, now);
-    return { entries: [entry, ...entries], entry };
+    return { entries: [entry, ...entries], entry, created: true };
   }
   const entry = mergeEntry(entries[index], input, parsed, now);
   const next = [...entries];
   next[index] = entry;
-  return { entries: next, entry };
+  return { entries: next, entry, created: false };
 }
 
 interface ReadResult {
@@ -422,6 +426,33 @@ export async function saveWord(input: WordInput): Promise<VocabEntry> {
       const { entries: next, entry } = upsert(entries, input, new Date());
       await writeFile(next);
       return entry;
+    }),
+  );
+}
+
+export interface ImportResult {
+  added: number;
+  merged: number;
+}
+
+export async function importWords(inputs: WordInput[]): Promise<ImportResult> {
+  return locked(() =>
+    withFileLock(async () => {
+      const { entries } = await readFile();
+      const now = new Date();
+      let next = entries;
+      let added = 0;
+      let merged = 0;
+      for (const input of inputs) {
+        const result = upsert(next, input, now);
+        next = result.entries;
+        if (result.created) added += 1;
+        else merged += 1;
+      }
+      if (inputs.length > 0) {
+        await writeFile(next);
+      }
+      return { added, merged };
     }),
   );
 }

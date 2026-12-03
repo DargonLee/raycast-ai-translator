@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildTodayQueue, dropEntry, nextQueueId, recordGrade, sessionProgress } from "../vocabulary-queue";
+import {
+  buildTodayQueue,
+  dropEntry,
+  nextQueueId,
+  reconcileSession,
+  recordGrade,
+  sessionProgress,
+} from "../vocabulary-queue";
 import type { VocabEntry } from "../vocabulary";
 
 function entry(id: string, dueAt: string, createdAt = "2026-01-01T00:00:00.000Z"): VocabEntry {
@@ -132,5 +139,45 @@ describe("review session", () => {
 
     expect(after.queue).toEqual([]);
     expect(after.selectedId).toBeUndefined();
+  });
+});
+
+describe("reconcileSession", () => {
+  const entry = (id: string, dueAt: string) =>
+    ({
+      id,
+      word: id,
+      queried: id,
+      parts: [],
+      meanings: [],
+      raw: "",
+      from: "en",
+      to: "zh-Hans",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      lookups: 1,
+      review: { level: 0, dueAt, reviews: 0 },
+    }) satisfies VocabEntry;
+
+  it("drops an ungraded word that is no longer due, but keeps a graded one in the snapshot", () => {
+    const session = { queue: ["graded", "stale"], graded: ["graded"], selectedId: "stale" };
+
+    const after = reconcileSession(session, [
+      entry("graded", "2026-12-31T00:00:00.000Z"),
+      entry("stale", "2026-12-31T00:00:00.000Z"),
+    ]);
+
+    expect(after.queue).toEqual(["graded"]);
+    expect(after.graded).toEqual(["graded"]);
+    expect(after.selectedId).toBeUndefined();
+  });
+
+  it("drops words that no longer exist and moves the selection on", () => {
+    const session = { queue: ["gone", "next"], graded: [], selectedId: "gone" };
+
+    const after = reconcileSession(session, [entry("next", "2020-01-01T00:00:00.000Z")]);
+
+    expect(after.queue).toEqual(["next"]);
+    expect(after.selectedId).toBe("next");
   });
 });

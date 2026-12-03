@@ -24,7 +24,15 @@ import {
   vocabularyPath,
   type Grade,
 } from "./vocabulary";
-import { buildTodayQueue, dropEntry, recordGrade, sessionProgress, type ReviewSession } from "./vocabulary-queue";
+import { importFromHistory } from "./vocabulary-import";
+import {
+  buildTodayQueue,
+  dropEntry,
+  reconcileSession,
+  recordGrade,
+  sessionProgress,
+  type ReviewSession,
+} from "./vocabulary-queue";
 
 const GRADE_ACTIONS: { grade: Grade; title: string; key: "1" | "2" | "3"; icon: Icon }[] = [
   { grade: "again", title: "不认识", key: "1", icon: Icon.ArrowClockwise },
@@ -63,6 +71,7 @@ export default function Command() {
   const [session, setSession] = useState<ReviewSession>({ queue: [], graded: [] });
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const grading = useRef(new Set<string>());
+  const importing = useRef(false);
   const sessionRef = useRef<ReviewSession>(session);
 
   const updateSession = useCallback((next: ReviewSession) => {
@@ -70,11 +79,9 @@ export default function Command() {
     setSession(next);
   }, []);
 
-  const load = useCallback(async () => {
+  const refreshEntries = useCallback(async () => {
     const snapshot = await readVocabulary();
-    const today = buildTodayQueue(snapshot.entries);
     setEntries(snapshot.entries);
-    updateSession({ queue: today, graded: [], selectedId: today[0] });
     if (snapshot.degraded) {
       await showToast({
         title: "生词本已从缓存恢复",
@@ -82,7 +89,14 @@ export default function Command() {
         style: Toast.Style.Failure,
       });
     }
-  }, [updateSession]);
+    return snapshot;
+  }, []);
+
+  const load = useCallback(async () => {
+    const snapshot = await refreshEntries();
+    const today = buildTodayQueue(snapshot.entries);
+    updateSession({ queue: today, graded: [], selectedId: today[0] });
+  }, [refreshEntries, updateSession]);
 
   useEffect(() => {
     void load();
@@ -137,6 +151,28 @@ export default function Command() {
     },
     [load, updateSession],
   );
+
+  const importHistory = useCallback(async () => {
+    if (importing.current) return;
+    importing.current = true;
+    try {
+      const result = await importFromHistory();
+      const imported = result.added + result.merged;
+      if (imported > 0) {
+        const snapshot = await refreshEntries();
+        updateSession(reconcileSession(sessionRef.current, snapshot.entries));
+      }
+      await showToast({
+        title: imported > 0 ? "历史导入完成" : "没有可导入的词",
+        message: `新增 ${result.added} · 合并 ${result.merged} · 跳过 ${result.skipped}`,
+        style: imported > 0 ? Toast.Style.Success : Toast.Style.Failure,
+      });
+    } catch (error) {
+      await showToast({ title: "历史导入失败", message: getErrorText(error), style: Toast.Style.Failure });
+    } finally {
+      importing.current = false;
+    }
+  }, [refreshEntries, updateSession]);
 
   const remove = useCallback(async (entry: VocabEntry) => {
     if (!(await confirmAlert({ title: `从生词本删除 ${entry.word}？` }))) return;
@@ -203,6 +239,12 @@ export default function Command() {
             </ActionPanel.Section>
             <ActionPanel.Section title="Vocabulary">
               <Action
+                title="Import From History"
+                icon={Icon.Clock}
+                shortcut={{ modifiers: ["cmd"], key: "i" }}
+                onAction={() => void importHistory()}
+              />
+              <Action
                 title="Show Vocabulary File"
                 icon={Icon.Finder}
                 shortcut={{ modifiers: ["shift", "cmd"], key: "o" }}
@@ -240,6 +282,11 @@ export default function Command() {
           icon={Icon.Book}
           title="生词本还是空的"
           description="用 Translate 查一个英文单词，结果会自动收录到这里"
+          actions={
+            <ActionPanel>
+              <Action title="Import From History" icon={Icon.Clock} onAction={() => void importHistory()} />
+            </ActionPanel>
+          }
         />
       ) : (
         <>

@@ -24,6 +24,9 @@ export type PromptMetadata = {
 export type PromptBuilder = (prompt: Prompt) => Prompt;
 
 const isAWord = (lang: string, text: string) => {
+  if (text.length === 0) {
+    return false;
+  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const Segmenter = (Intl as any).Segmenter;
   if (!Segmenter) {
@@ -31,11 +34,16 @@ const isAWord = (lang: string, text: string) => {
   }
   const segmenter = new Segmenter(lang, { granularity: "word" });
   const iterator = segmenter.segment(text)[Symbol.iterator]();
-  return iterator.next().value.segment === text;
+  const first = iterator.next();
+  return !first.done && first.value.segment === text;
 };
 
 export function isWordQuery(sourceLangCode: string, targetLangCode: string, text: string): boolean {
   return lang.isChineseLangCode(targetLangCode) && isAWord(sourceLangCode, text.trim());
+}
+
+export function isForeignWordQuery(sourceLangCode: string, targetLangCode: string, text: string): boolean {
+  return !lang.isChineseLangCode(sourceLangCode) && isWordQuery(sourceLangCode, targetLangCode, text);
 }
 
 export class QuoteProcessor {

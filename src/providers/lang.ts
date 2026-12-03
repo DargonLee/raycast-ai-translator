@@ -11,7 +11,7 @@ export const supportLanguages: [string, string][] =
 export const langMap: Map<string, string> = new Map(supportLanguages);
 export const langMapReverse = new Map(supportLanguages.map(([standardLang, lang]) => [lang, standardLang]));
 
-const chineseLangCodes = ["zh-TW", "zh-Hans", "zh-Hant", "wyw", "yue", "jdbhw", "xdbhw"];
+const chineseLangCodes = ["zh-TW", "zh-Hans", "zh-Hant", "wyw", "lzh", "yue", "jdbhw", "xdbhw"];
 
 export const isChineseLangCode = (langCode: string) => chineseLangCodes.indexOf(langCode) >= 0;
 

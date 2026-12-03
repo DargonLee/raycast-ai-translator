@@ -45,3 +45,21 @@ export function dropEntry(session: ReviewSession, id: string): ReviewSession {
   const selectedId = selected === id ? nextQueueId(queue, graded, id) : session.selectedId;
   return { queue, graded, selectedId };
 }
+
+export function reconcileSession(session: ReviewSession, entries: VocabEntry[]): ReviewSession {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const queue = session.queue.filter((id) => {
+    if (session.graded.includes(id)) return true;
+    const entry = byId.get(id);
+    return entry != undefined && isDue(entry);
+  });
+  const graded = session.graded.filter((id) => queue.includes(id));
+  const selectedId = session.selectedId?.startsWith("all:")
+    ? byId.has(session.selectedId.slice(4))
+      ? session.selectedId
+      : undefined
+    : session.selectedId && queue.includes(session.selectedId)
+      ? session.selectedId
+      : nextQueueId(queue, graded);
+  return { queue, graded, selectedId };
+}
