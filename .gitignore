@@ -9,6 +9,9 @@
 # swiftc
 .build
 
+# local build bundle (ray build -o dist)
+/dist
+
 # https://developers.raycast.com/migration/v1.50.0
 raycast-env.d.ts
 # local tickets
