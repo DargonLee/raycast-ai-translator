@@ -32,7 +32,7 @@ npm install && npm run dev
 
 ![Intro](doc/configuration.png)
 
-推荐将 Provder 设置为 `Custom...` 然后通过 `Setup Provider` 命令管理你的 Provders。
+所有 provider 都在 `Setup Providers` 命令里管理 —— 内置 DeepSeek / Kimi / MiniMax 等 OpenAI 兼容网关，支持自定义模型、刷新模型列表与一键测试连通；扩展设置里不再有 Provider / Key / Entrypoint / Model 配置项。
 
 ![Setup Provider](doc/setup-provider.png)
 
@@ -56,6 +56,15 @@ npm install && npm run dev
 - 选中词后释义默认遮住，`⌘⏎` 揭晓；`⌘1` 不认识、`⌘2` 模糊、`⌘3` 认识 —— 评分决定下次到期：认识按 1/2/4/7/15/30/60 天逐级拉长，模糊明天再见，不认识回到第 1 天。
 - 词库文件在 Raycast 扩展数据目录的 `vocabulary.json`，`⇧⌘O` 可在 Finder 里打开；同一个词重复查询会合并为一条并保留复习进度。
 
+## 配置网关（Setup Providers）
+
+`Setup Providers` 命令里除了原有协议，还内置了一批 OpenAI 兼容网关：**OpenAI / DeepSeek / Kimi / MiniMax / Moonshot / Groq / Ollama**。每个只填 `Entrypoint + API Key + Model` 三项：
+
+- `⌘⇧R` 从 `/models` 刷新出模型列表（也可选 `Custom…` 手填模型名）。
+- `⌘T` 发一次 1 token 的真实请求测试连通，成功显示耗时、失败显示状态码与响应片段（仅 OpenAI 兼容网关有此动作）。
+
+选中的那条在所有翻译命令里生效；`⇧⌘O` 之外，列表里随时可以增删、切换多个 provider。
+
 ## 翻译模式
 
 ![Commands](doc/commands.png)
@@ -73,6 +82,9 @@ npm install && npm run dev
 ![Multi LLM](doc/multi-llm.png)
 
 - [OpenAI ChatGPT](https://chat.openai.com/)
+- [DeepSeek](https://www.deepseek.com/)
+- [Kimi (Moonshot)](https://www.moonshot.cn/)
+- [MiniMax](https://www.minimax.io/)
 - [Raycast AI](https://www.raycast.com/pro)
 - [Azure OpenAI Service](https://azure.microsoft.com/en-us/products/cognitive-services/openai-service)
 - [Gemini](https://gemini.google.com/)
@@ -116,6 +128,24 @@ npm install && npm run dev
 ### Moonshot
 
 - API Key: [Moonshot AI](https://platform.moonshot.cn/console/api-keys)
+
+### DeepSeek
+
+- API Entrypoint：https://api.deepseek.com/chat/completions
+- API Key: [DeepSeek](https://platform.deepseek.com/api_keys)
+- API Model: deepseek-flash / deepseek-v4-pro
+
+### Kimi
+
+- API Entrypoint：https://api.moonshot.cn/v1/chat/completions
+- API Key: [Kimi 开放平台](https://platform.kimi.com/console/api-keys)
+- API Model: kimi-k3.1-pro / kimi-k3 等
+
+### MiniMax
+
+- API Entrypoint：https://api.minimax.cn/v1/chat/completions
+- API Key: [MiniMax](https://platform.minimaxi.com/)
+- API Model: MiniMax-M3.1-Flash / MiniMax-M4 / MiniMax-M3
 
 ### Ollama
 

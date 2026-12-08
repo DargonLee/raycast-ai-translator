@@ -69,6 +69,7 @@ const config: IConfig = {
   supportCustomEntrypoint: true,
   requireApiKey: false,
   hasApiKey: false,
+  openaiCompatible: true,
 };
 
 export default config;

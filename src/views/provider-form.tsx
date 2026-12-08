@@ -1,4 +1,4 @@
-import { Form, ActionPanel, Action, Icon } from "@raycast/api";
+import { Form, ActionPanel, Action, Icon, showToast, Toast } from "@raycast/api";
 import { useState, useEffect } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { IConfig, IModel } from "../providers/types";
@@ -10,7 +10,12 @@ import claudeConfig from "../providers/claude/config";
 import groqConfig from "../providers/groq/config";
 import moonshotConfig from "../providers/moonshot/config";
 import ollamaConfig from "../providers/ollama/config";
+import deepseekConfig from "../providers/deepseek/config";
+import kimiConfig from "../providers/kimi/config";
+import minimaxConfig from "../providers/minimax/config";
 import { Record, ProvidersHook } from "../hooks/useProvider";
+import { providerIcon } from "../providers/icon";
+import { testOpenAICompatible, TestResult } from "../providers/test-connection";
 
 export interface ProviderFormProps {
   record: Record | undefined;
@@ -21,12 +26,15 @@ export interface ProviderFormProps {
 
 const providers: { value: string; title: string; config: IConfig }[] = [
   { value: "openai", title: "OpenAI", config: openaiConfig },
+  { value: "deepseek", title: "DeepSeek", config: deepseekConfig },
+  { value: "kimi", title: "Kimi", config: kimiConfig },
+  { value: "minimax", title: "MiniMax", config: minimaxConfig },
+  { value: "moonshot", title: "Moonshot", config: moonshotConfig },
+  { value: "groq", title: "Groq", config: groqConfig },
+  { value: "ollama", title: "Ollama", config: ollamaConfig },
   { value: "gemini", title: "Gemini", config: geminiConfig },
   { value: "azure", title: "Azure", config: azureConfig },
   { value: "claude", title: "Claude", config: claudeConfig },
-  { value: "groq", title: "Groq", config: groqConfig },
-  { value: "moonshot", title: "Moonshot", config: moonshotConfig },
-  { value: "ollama", title: "Ollama", config: ollamaConfig },
 ];
 
 /* eslint-disable @typescript-eslint/no-unused-vars */
@@ -84,9 +92,12 @@ export const ProviderForm = (props: ProviderFormProps) => {
   const [entrypointError, setEntrypointError] = useState<string | undefined>();
 
   const [isModelLoading, setIsModelLoading] = useState(false);
+  const [isTesting, setIsTesting] = useState(false);
+  const [testResult, setTestResult] = useState<TestResult | undefined>();
   const [modelValue, setModelValue] = useState<string | undefined>("");
 
   const isCustomModel = modelId == "custom";
+  const currentModel = isCustomModel ? modelValue : modelId;
   const [customModelError, setCustomModelError] = useState<string | undefined>();
 
   const [apikey, setAPIKey] = useState(providerProps ? providerProps.apikey : "");
@@ -124,6 +135,25 @@ export const ProviderForm = (props: ProviderFormProps) => {
     }
   };
 
+  async function runTest() {
+    if (!currentModel) {
+      await showToast({ title: "先选 Model 再测试连通", style: Toast.Style.Failure });
+      return;
+    }
+    setIsTesting(true);
+    try {
+      const result = await testOpenAICompatible(entrypoint, apikey, currentModel);
+      setTestResult(result);
+      await showToast({
+        title: result.ok ? "连接成功" : "连接失败",
+        message: result.message,
+        style: result.ok ? Toast.Style.Success : Toast.Style.Failure,
+      });
+    } finally {
+      setIsTesting(false);
+    }
+  }
+
   function handleModelChange(modelId: string) {
     const selectedModel = modelList.find((m) => m.id === modelId);
     if (selectedModel) {
@@ -156,7 +186,7 @@ export const ProviderForm = (props: ProviderFormProps) => {
     setEntrypoint(value);
     if (entrypointError && entrypointError.length > 0) {
       //reset error
-      setAPIKeyError(undefined);
+      setEntrypointError(undefined);
     }
   }
 
@@ -165,6 +195,9 @@ export const ProviderForm = (props: ProviderFormProps) => {
     if (selectedProvider) {
       setConfig(selectedProvider.config);
       setName(nextValidName(selectedProvider.config, hook));
+      setEntrypoint(selectedProvider.config.defaultEntrypoint);
+      setEntrypointError(undefined);
+      setTestResult(undefined);
     }
     if (apiKeyError && apiKeyError.length > 0) {
       if ((apikey && apikey.length > 0) || !config.requireApiKey) {
@@ -240,6 +273,14 @@ export const ProviderForm = (props: ProviderFormProps) => {
               fetchModels();
             }}
           />
+          {config.openaiCompatible && (
+            <Action
+              title="Test Connection"
+              icon={{ source: Icon.Network }}
+              shortcut={{ modifiers: ["cmd"], key: "t" }}
+              onAction={() => void runTest()}
+            />
+          )}
         </ActionPanel>
       }
     >
@@ -250,7 +291,7 @@ export const ProviderForm = (props: ProviderFormProps) => {
               key={provider.value}
               value={provider.value}
               title={provider.title}
-              icon={{ source: `ic_${provider.value}.png` }}
+              icon={providerIcon(provider.value)}
             />
           ))}
         </Form.Dropdown>
@@ -276,7 +317,7 @@ export const ProviderForm = (props: ProviderFormProps) => {
           title="Entrypoint"
           placeholder="Enter custom entrypoint"
           onChange={handleEntrypointChange}
-          defaultValue={entrypoint}
+          value={entrypoint}
           error={entrypointError}
           onBlur={(event) => {
             console.log("onBlur", event.target.value);
@@ -329,6 +370,11 @@ export const ProviderForm = (props: ProviderFormProps) => {
           }}
         />
       )}
+      {config.openaiCompatible && !testResult && !isTesting && (
+        <Form.Description title="连通性" text="填好 Key 与 Model 后，点 ⌘T 发一次 1 token 请求测试连通。" />
+      )}
+      {testResult && <Form.Description title={testResult.ok ? "✓ 连接成功" : "✗ 连接失败"} text={testResult.message} />}
+      {isTesting && <Form.Description title="测试中…" text="正在发起 1 token 的 chat 请求" />}
     </Form>
   );
 };

@@ -9,6 +9,9 @@ import claude from "./claude";
 import groq from "./groq";
 import moonshot from "./moonshot";
 import ollama from "./ollama";
+import deepseek from "./deepseek";
+import kimi from "./kimi";
+import minimax from "./minimax";
 
 import { ProviderProps } from "./types";
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -22,6 +25,9 @@ const PROVIDER_CLASSES: Record<string, new (...args: any[]) => Provider> = {
   groq,
   moonshot,
   ollama,
+  deepseek,
+  kimi,
+  minimax,
 };
 
 export function createProvider(type: string, props: ProviderProps): Provider {

@@ -1,6 +1,7 @@
 import { Action, ActionPanel, confirmAlert, Icon, List, showToast, Toast, useNavigation } from "@raycast/api";
 import { ProvidersHook, Record } from "../hooks/useProvider";
 import { ProviderForm } from "./provider-form";
+import { providerIcon } from "../providers/icon";
 
 export interface ProviderListProps {
   hook: ProvidersHook;
@@ -9,6 +10,9 @@ export interface ProviderListProps {
 export function ProviderList(props: ProviderListProps) {
   const { push, pop } = useNavigation();
   const { hook } = props;
+  const activeUsage = hook.selected
+    ? `Setup Providers · ${hook.selected.props.name}${hook.selected.props.apiModel ? `（${hook.selected.props.apiModel}）` : ""}`
+    : "Setup Providers · 未选中任何 provider";
   const isSelecting = (record: Record) => {
     return hook.selected?.id == record.id;
   };
@@ -67,11 +71,12 @@ export function ProviderList(props: ProviderListProps) {
 
   return hook.isLoading || hook.data?.length != 0 ? (
     <List isLoading={hook.isLoading}>
+      <List.Item icon={Icon.Info} title="当前翻译使用" subtitle={activeUsage} />
       {hook.data?.map((item) => (
         <List.Item
           id={item.id}
           key={item.id}
-          icon={{ source: `ic_${item.type}.png` }}
+          icon={providerIcon(item.type)}
           title={item.props.name}
           accessories={[{ icon: isSelecting(item) ? Icon.CheckCircle : Icon.Circle }]}
           actions={providerActionPanel(item)}

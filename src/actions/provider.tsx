@@ -1,5 +1,6 @@
 import { Action, ActionPanel, Icon, launchCommand, LaunchType } from "@raycast/api";
 import { Record, ProvidersHook } from "../hooks/useProvider";
+import { providerIcon } from "../providers/icon";
 
 export const getProviderActionSection = (
   hook: ProvidersHook,
@@ -26,7 +27,7 @@ export const getProviderActionSection = (
           <Action
             title={item.props.name}
             key={item.id}
-            icon={{ source: `ic_${item.type}.png` }}
+            icon={providerIcon(item.type)}
             autoFocus={isSelecting(item)}
             onAction={async () => {
               //hook.setSelected(item);

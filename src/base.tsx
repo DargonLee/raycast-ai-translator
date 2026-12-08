@@ -1,13 +1,4 @@
-import {
-  List,
-  ActionPanel,
-  Action,
-  LaunchProps,
-  Icon,
-  getPreferenceValues,
-  launchCommand,
-  LaunchType,
-} from "@raycast/api";
+import { List, ActionPanel, Action, LaunchProps, Icon, launchCommand, LaunchType } from "@raycast/api";
 import { useState } from "react";
 import { ContentView } from "./views/content";
 import { useQuery } from "./hooks/useQuery";
@@ -15,7 +6,7 @@ import { LangDropdown } from "./views/lang-dropdown";
 import { useHistory } from "./hooks/useHistory";
 import capitalize from "capitalize";
 import { TranslateMode } from "./providers/types";
-import { ProvidersHook, useProviders } from "./hooks/useProvider";
+import { useProviders } from "./hooks/useProvider";
 import { createProvider } from "./providers";
 import { Provider } from "./providers/base";
 
@@ -72,40 +63,18 @@ export default function getBase(
   const [isInit, setIsInit] = useState<boolean>(true);
   const [isEmpty, setIsEmpty] = useState<boolean>(true);
 
-  const {
-    provider: providerName,
-    entrypoint,
-    apikey,
-    apiModel,
-  } = getPreferenceValues<{
-    entrypoint: string;
-    apikey: string;
-    apiModel: string;
-    provider: string;
-  }>();
-
   let provider: Provider | undefined;
-  let providerHook: ProvidersHook | null = null;
-  if (providerName == "custom") {
-    providerHook = useProviders();
-    if (!providerHook.isLoading) {
-      provider = providerHook?.selected
-        ? createProvider(providerHook.selected.type, providerHook.selected.props)
-        : undefined;
-      if (!provider) {
-        launchCommand({
-          name: "provider",
-          type: LaunchType.UserInitiated,
-        });
-      }
+  const providerHook = useProviders();
+  if (!providerHook.isLoading) {
+    provider = providerHook.selected
+      ? createProvider(providerHook.selected.type, providerHook.selected.props)
+      : undefined;
+    if (!provider) {
+      launchCommand({
+        name: "provider",
+        type: LaunchType.UserInitiated,
+      });
     }
-  } else {
-    provider = createProvider(providerName, {
-      name: providerName,
-      entrypoint,
-      apikey,
-      apiModel,
-    });
   }
   if (provider) {
     return (

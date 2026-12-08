@@ -36,6 +36,12 @@ export interface IConfig {
 
   requireApiKey: boolean;
   hasApiKey: boolean;
+
+  /**
+   * 标记该 provider 走 OpenAI 兼容协议（`{entrypoint}` 直接收 chat 请求、`/models` 可刷列表），
+   * 表单据此显示「测试连通」入口。非兼容协议（Gemini/Claude/Azure 等）不设此项。
+   */
+  openaiCompatible?: boolean;
 }
 
 export interface ProviderProps {

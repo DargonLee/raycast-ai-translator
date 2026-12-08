@@ -35,15 +35,10 @@ const config: IConfig = {
         }
 
         const data = (await response.json()) as { data: { id: string }[] };
-        // check gpt inside the model list
-        result = data.data
-          .filter((model: { id: string }) => {
-            return model.id.includes("gpt");
-          })
-          .map((model: { id: string }) => ({
-            name: model.id,
-            id: model.id,
-          }));
+        result = data.data.map((model: { id: string }) => ({
+          name: model.id,
+          id: model.id,
+        }));
         return result;
       } catch (error) {
         console.error("Failed to fetch model list from API, using fallback models:", error);
@@ -55,6 +50,7 @@ const config: IConfig = {
   supportCustomEntrypoint: true,
   requireApiKey: false,
   hasApiKey: true,
+  openaiCompatible: true,
 };
 
 export default config;
