@@ -13,6 +13,8 @@ import {
 } from "@raycast/api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getErrorText } from "./providers/utils";
+import { preferredCloze, reviewSubtitle } from "./vocabulary-cloze";
+import { ContextForm } from "./views/context-form";
 import {
   deleteWord,
   describeDue,
@@ -43,7 +45,14 @@ const GRADE_ACTIONS: { grade: Grade; title: string; key: "1" | "2" | "3"; icon: 
 function detailMarkdown(entry: VocabEntry, revealed: boolean) {
   const head = `# ${entry.word}\n\n${entry.ipa ? `\`${entry.ipa}\`\n\n` : ""}`;
   if (!revealed) {
-    return `${head}---\n\n_释义已遮住，按 ⌘⏎ 揭晓_`;
+    const cloze = preferredCloze({
+      raw: entry.raw,
+      word: entry.word,
+      context: entry.context,
+      reviews: entry.review.reviews,
+    });
+    const prompt = cloze ? `> ${cloze}\n\n_先回忆空格处的词，按 ⌘⏎ 揭晓_` : "_释义已遮住，按 ⌘⏎ 揭晓_";
+    return `${head}---\n\n${prompt}`;
   }
   const body = entry.raw || entry.meanings.map((meaning) => `- ${meaning}`).join("\n");
   return `${head}${body}`;
@@ -185,15 +194,21 @@ export default function Command() {
     }
   }, []);
 
-  const item = (entry: VocabEntry, accessories: ReturnType<typeof dueAccessories>, idPrefix = "") => {
+  const item = (entry: VocabEntry, accessories: ReturnType<typeof dueAccessories>, idPrefix = "", recall = false) => {
     const revealedNow = revealed[entry.id] ?? false;
+    const cloze = preferredCloze({
+      raw: entry.raw,
+      word: entry.word,
+      context: entry.context,
+      reviews: entry.review.reviews,
+    });
     return (
       <List.Item
         key={`${idPrefix}${entry.id}`}
         id={`${idPrefix}${entry.id}`}
         icon={entry.ipa ? Icon.Book : Icon.Text}
         title={entry.word}
-        subtitle={entry.meanings[0]}
+        subtitle={reviewSubtitle({ meanings: entry.meanings, revealed: revealedNow, recall, cloze })}
         keywords={entry.meanings}
         accessories={accessories}
         detail={<List.Item.Detail markdown={detailMarkdown(entry, revealedNow)} />}
@@ -219,6 +234,11 @@ export default function Command() {
               ))}
             </ActionPanel.Section>
             <ActionPanel.Section title="Word">
+              <Action.Push
+                title="Set Context Sentence"
+                icon={Icon.Link}
+                target={<ContextForm word={entry.word} initial={entry.context} onDone={() => void refreshEntries()} />}
+              />
               <Action
                 title="Look Up Again"
                 icon={Icon.MagnifyingGlass}
@@ -292,7 +312,9 @@ export default function Command() {
         <>
           <List.Section title="Today" subtitle={todaySubtitle}>
             {queueEntries.length > 0 ? (
-              queueEntries.map((entry) => item(entry, dueAccessories(entry, session.graded.includes(entry.id))))
+              queueEntries.map((entry) =>
+                item(entry, dueAccessories(entry, session.graded.includes(entry.id)), "", true),
+              )
             ) : (
               <List.Item
                 icon={Icon.CheckCircle}

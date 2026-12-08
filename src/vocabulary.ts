@@ -25,6 +25,7 @@ export interface VocabEntry {
   parts: VocabPart[];
   meanings: string[];
   raw: string;
+  context?: string;
   from: string;
   to: string;
   provider?: string;
@@ -53,6 +54,7 @@ export interface WordInput {
   from: string;
   to: string;
   provider?: string;
+  context?: string;
 }
 
 const FILE_NAME = "vocabulary.json";
@@ -197,6 +199,7 @@ function newEntry(input: WordInput, parsed: ParsedEntry, now: Date): VocabEntry 
     parts: parsed.parts,
     meanings: parsed.meanings,
     raw: input.raw,
+    context: input.context,
     from: input.from,
     to: input.to,
     provider: input.provider,
@@ -221,6 +224,7 @@ function mergeEntry(existing: VocabEntry, input: WordInput, parsed: ParsedEntry,
     parts: richer && parsed.parts.length > 0 ? parsed.parts : existing.parts,
     meanings: richer && parsed.meanings.length > 0 ? parsed.meanings : existing.meanings,
     raw: richer ? input.raw : existing.raw,
+    context: input.context ?? existing.context,
     from: input.from,
     to: input.to,
     provider: input.provider ?? existing.provider,
@@ -464,6 +468,25 @@ export async function gradeWord(id: string, grade: Grade): Promise<VocabEntry | 
       const index = entries.findIndex((entry) => entry.id === id);
       if (index < 0) return undefined;
       const updated = { ...entries[index], review: schedule(entries[index].review, grade) };
+      const next = [...entries];
+      next[index] = updated;
+      await writeFile(next);
+      return updated;
+    }),
+  );
+}
+
+export async function setWordContext(word: string, context: string): Promise<VocabEntry | undefined> {
+  return locked(() =>
+    withFileLock(async () => {
+      const { entries } = await readFile();
+      const target = normalizeWord(word);
+      const index = entries.findIndex(
+        (entry) =>
+          entry.id === target || normalizeWord(entry.word) === target || normalizeWord(entry.queried) === target,
+      );
+      if (index < 0) return undefined;
+      const updated = { ...entries[index], context, updatedAt: new Date().toISOString() };
       const next = [...entries];
       next[index] = updated;
       await writeFile(next);

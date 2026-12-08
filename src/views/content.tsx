@@ -23,6 +23,7 @@ import { isForeignWordQuery } from "../providers/prompt";
 import { saveWord } from "../vocabulary";
 import { TranslateMode, TranslateQuery } from "../providers/types";
 import { DetailView } from "./detail";
+import { ContextForm } from "./context-form";
 import { EmptyView } from "./empty";
 import { getErrorText } from "../providers/utils";
 import { Provider } from "../providers/base";
@@ -340,6 +341,16 @@ export const ContentView = (props: ContentViewProps) => {
           }}
         />
       </ActionPanel.Section>
+      {mode === "translate" &&
+        isForeignWordQuery(record.result.from, record.result.to, record.result.original ?? "") && (
+          <ActionPanel.Section title="Vocabulary">
+            <Action.Push
+              title="Set Context Sentence"
+              icon={Icon.Link}
+              target={<ContextForm word={record.result.original ?? ""} />}
+            />
+          </ActionPanel.Section>
+        )}
       <ActionPanel.Section title="History">
         <Action
           title="Delete Item"
